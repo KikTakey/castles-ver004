@@ -1,0 +1,533 @@
+html
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>旅とお城の思い出マップ（日本100名城）</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; background-color: #f7f5f0; }
+        #map { height: calc(100vh - 50px); width: 100vw; }
+        
+        .action-bar {
+            height: 50px;
+            background-color: #8B0000;
+            display: flex;
+            align-items: center;
+            justify-content: space-around;
+            padding: 0 10px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+            z-index: 1000;
+            position: relative;
+        }
+        .action-btn {
+            background-color: #ffffff;
+            color: #8B0000;
+            border: none;
+            padding: 7px 14px;
+            border-radius: 20px;
+            font-weight: bold;
+            font-size: 12px;
+            cursor: pointer;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            transition: all 0.2s ease;
+        }
+        .action-btn:hover {
+            background-color: #f0f0f0;
+            transform: translateY(-1px);
+        }
+
+        /* カスタムポップアップのスタイル */
+        .leaflet-popup-content-wrapper {
+            padding: 0;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        .leaflet-popup-content {
+            margin: 12px;
+            max-width: 280px;
+            width: 280px;
+            font-size: 13px;
+            line-height: 1.4;
+        }
+        .popup-header {
+            margin: 0 0 8px 0;
+            color: #8B0000;
+            border-bottom: 2px solid #8B0000;
+            padding-bottom: 4px;
+            font-size: 15px;
+            font-weight: bold;
+        }
+        .castle-info-text {
+            margin: 4px 0;
+            color: #555;
+            font-size: 12px;
+        }
+        
+        /* メモリアルセクション */
+        .memory-display-box {
+            background: #fff8f0;
+            border: 1px solid #e2d2b4;
+            border-radius: 6px;
+            padding: 8px;
+            margin-top: 8px;
+        }
+        .section-title {
+            font-weight: bold;
+            color: #8B0000;
+            font-size: 12px;
+            margin-bottom: 6px;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        
+        /* 画像・動画・御城印のプレビュー */
+        .media-preview-container {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            margin-bottom: 6px;
+        }
+        .preview-card {
+            background: #fff;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 4px;
+            text-align: center;
+        }
+        .preview-card-title {
+            font-size: 10px;
+            color: #666;
+            margin-bottom: 2px;
+            font-weight: bold;
+        }
+        .media-img {
+            width: 100%;
+            max-height: 140px;
+            object-fit: cover;
+            border-radius: 3px;
+            display: block;
+        }
+        .gojouin-img {
+            width: 100%;
+            max-height: 160px;
+            object-fit: contain;
+            border-radius: 3px;
+            background-color: #faf6f0;
+            border: 1px dashed #d0c0a0;
+            display: block;
+        }
+        .media-video {
+            width: 100%;
+            max-height: 140px;
+            border-radius: 3px;
+        }
+        
+        /* フォーム要素 */
+        .input-group {
+            margin-top: 6px;
+        }
+        .input-group label {
+            display: block;
+            font-size: 11px;
+            color: #444;
+            margin-bottom: 2px;
+            font-weight: bold;
+        }
+        .input-group input[type="file"],
+        .input-group input[type="text"],
+        .input-group textarea {
+            width: 100%;
+            font-size: 11px;
+            padding: 4px 6px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            background: #fff;
+        }
+        .input-group textarea {
+            resize: vertical;
+            height: 45px;
+        }
+        .save-btn {
+            margin-top: 8px;
+            width: 100%;
+            background: #8B0000;
+            color: white;
+            border: none;
+            padding: 7px;
+            border-radius: 4px;
+            font-weight: bold;
+            font-size: 12px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .save-btn:hover {
+            background: #a00000;
+        }
+        .delete-btn {
+            margin-top: 4px;
+            width: 100%;
+            background: #777;
+            color: white;
+            border: none;
+            padding: 4px;
+            border-radius: 4px;
+            font-size: 10px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="action-bar">
+        <button class="action-btn" onclick="exportData()">📤 家族にLINEで送る（書き出し）</button>
+        <button class="action-btn" onclick="document.getElementById('importFile').click()">📥 家族の思い出を読み込む</button>
+        <input type="file" id="importFile" accept=".json" style="display: none;" onchange="importData(event)">
+    </div>
+
+    <div id="map"></div>
+
+    <script>
+        const map = L.map('map').setView([36.2048, 138.2529], 5);
+
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors'
+        }).addTo(map);
+
+        // 日本100名城リスト（全データ内蔵）
+        const castles = [
+          {"id":"c1","name":"1. 根室半島チャシ跡群","lat":43.3887,"lng":145.7824,"address":"北海道根室市","info":"アイヌ民族が築いた砦・聖地。"},
+          {"id":"c2","name":"2. 五稜郭","lat":41.7971,"lng":140.7568,"address":"北海道函館市五稜郭町","info":"日本初の西洋式星形要塞。箱館戦争の舞台。"},
+          {"id":"c3","name":"3. 松前城","lat":41.4299,"lng":140.1084,"address":"北海道松前郡松前町","info":"日本最北にして最後のエド様式城郭。"},
+          {"id":"c4","name":"4. 弘前城 【現存天守】","lat":40.6074,"lng":140.4641,"address":"青森県弘前市下白銀町","info":"日本最北の現存天守。桜の名所。"},
+          {"id":"c5","name":"5. 根城","lat":40.5058,"lng":141.4623,"address":"青森県八戸市根城","info":"南部氏の拠点。復元された本丸御殿が見どころ。"},
+          {"id":"c6","name":"6. 盛岡城","lat":39.6999,"lng":141.1479,"address":"岩手県盛岡市内丸","info":"総花崗岩積みの見事な石垣群。"},
+          {"id":"c7","name":"7. 多賀城","lat":38.3000,"lng":140.9900,"address":"宮城県多賀城市市市","info":"古代の陸奥国府・鎮守府。"},
+          {"id":"c8","name":"8. 仙台城","lat":38.2544,"lng":140.8502,"address":"宮城県仙台市青葉区","info":"伊達政宗が築城。天然の要害に立つ。"},
+          {"id":"c9","name":"9. 久保田城","lat":39.7224,"lng":140.1217,"address":"秋田県秋田市千秋公園","info":"佐竹氏の居城。天守を持たない城郭。"},
+          {"id":"c10","name":"10. 山形城","lat":38.1985,"lng":140.2246,"address":"山形県山形市霞城町","info":"最上義光が整備した東北最大級の城郭。"},
+          {"id":"c11","name":"11. 二本松城","lat":37.5986,"lng":140.4277,"address":"福島県二本松市郭内","info":"箕輪城とも呼ばれる。石垣と箕輪門が美しい。"},
+          {"id":"c12","name":"12. 会津若松城","lat":37.4878,"lng":139.9274,"address":"福島県会津若松市追手町","info":"『鶴ヶ城』の別名。赤瓦が特徴的な天守。"},
+          {"id":"c13","name":"13. 白河小峰城","lat":37.1324,"lng":140.2115,"address":"福島県白河市郭内","info":"木造で忠実に復元された三重櫓。"},
+          {"id":"c14","name":"14. 水戸城","lat":36.3747,"lng":140.4767,"address":"茨城県水戸市三の丸","info":"水戸徳川家の居城。大手門や角櫓が復元。"},
+          {"id":"c15","name":"15. 足利氏館","lat":36.3375,"lng":139.4500,"address":"栃木県足利市家富町","info":"鑁阿寺境内に位置する武家館の面影。"},
+          {"id":"c16","name":"16. 箕輪城","lat":36.3168,"lng":139.3749,"address":"群馬県高崎市箕郷町","info":"井伊直政も城主を務めた名城。大規模な空堀。"},
+          {"id":"c17","name":"17. 新田金山城","lat":36.3160,"lng":139.3800,"address":"群馬県太田市金山町","info":"石垣と日の池・月の池が特徴的な山城。"},
+          {"id":"c18","name":"18. 鉢形城","lat":36.1065,"lng":139.1940,"address":"埼玉県大里郡寄居町","info":"荒川の断崖に立つ北条氏の関東屈指の要塞。"},
+          {"id":"c19","name":"19. 川越城","lat":35.9244,"lng":139.4895,"address":"埼玉県川越市郭町","info":"東日本唯一の本丸御殿が現存。"},
+          {"id":"c20","name":"20. 佐倉城","lat":35.7223,"lng":140.2139,"address":"千葉県佐倉市城内町","info":"水堀と巨大な土塁で構成された城郭。"},
+          {"id":"c21","name":"21. 江戸城","lat":35.6877,"lng":139.7525,"address":"東京都千代田区千代田","info":"徳川将軍家の居城。巨石を積んだ天守台。"},
+          {"id":"c22","name":"22. 八王子城","lat":35.6527,"lng":139.2541,"address":"東京都八王子市元八王子町","info":"北条氏照が築いた壮大な山城。"},
+          {"id":"c23","name":"23. 小田原城","lat":35.2509,"lng":139.1513,"address":"神奈川県小田原市城内","info":"北条氏の難攻不落の拠点。大天守が聳える。"},
+          {"id":"c24","name":"24. 武田氏館（武田神社）","lat":35.6869,"lng":138.5747,"address":"山梨県甲府市古府中町","info":"武田信玄公の館跡。周囲に掘と土塁。"},
+          {"id":"c25","name":"25. 甲府城","lat":35.6652,"lng":138.5691,"address":"山梨県甲府市丸の内","info":"武田氏滅亡後、豊臣系大名が築いた野面積み石垣。"},
+          {"id":"c26","name":"26. 松代城","lat":36.5660,"lng":138.1938,"address":"長野県長野市松代町","info":"旧名・海津城。川中島の戦いの武田方拠点。"},
+          {"id":"c27","name":"27. 上田城","lat":36.4061,"lng":138.2308,"address":"長野県上田市二の丸","info":"真田昌幸が築城。徳川軍を二度に渡り退けた名城。"},
+          {"id":"c28","name":"28. 小諸城","lat":36.3320,"lng":138.3854,"address":"長野県小諸市丁","info":"城下町より低い位置にある珍しい『穴城』。"},
+          {"id":"c29","name":"29. 松本城 【現存天守・国宝】","lat":36.2381,"lng":137.9686,"address":"長野県松本市丸の内","info":"漆黒の天守と北アルプスの山々が美しい国宝。"},
+          {"id":"c30","name":"30. 新発田城","lat":37.9547,"lng":139.3283,"address":"新潟県新発田市大手町","info":"『菖蒲城』。三階櫓に3匹のシャチホコ。"},
+          {"id":"c31","name":"31. 春日山城","lat":37.1491,"lng":138.2115,"address":"新潟県上越市大字中屋敷","info":"上杉謙信公の居城。複雑な大空堀。"},
+          {"id":"c32","name":"32. 高岡城","lat":36.7479,"lng":137.0188,"address":"富山県高岡市古城","info":"前田利長が築城。水堀が総面積の三分の一。"},
+          {"id":"c33","name":"33. 七尾城","lat":37.0278,"lng":136.9574,"address":"石川県七尾市古府町","info":"畠山氏の山城。石垣群が圧巻。"},
+          {"id":"c34","name":"34. 金沢城","lat":36.5655,"lng":136.6578,"address":"石川県金沢市丸の内","info":"加賀百万石前田家の居城。美しき菱櫓と五十間長屋。"},
+          {"id":"c35","name":"35. 丸岡城 【現存天守】","lat":36.1523,"lng":136.2721,"address":"福井県坂井市丸岡町","info":"北陸唯一の現存天守。石瓦が特徴。"},
+          {"id":"c36","name":"36. 一乗谷朝倉氏遺跡","lat":35.9994,"lng":136.2937,"address":"福井県福井市城戸ノ内町","info":"戦国城下町がまるごと発掘・復元。"},
+          {"id":"c37","name":"37. 岩村城","lat":35.3623,"lng":137.4450,"address":"岐阜県恵那市岩村町","info":"日本三大山城。女城主・おつやの方の伝説。"},
+          {"id":"c38","name":"38. 岐阜城","lat":35.4339,"lng":136.7798,"address":"岐阜県岐阜市金華山","info":"金華山頂に立つ。織田信長公が天下布武を掲げた地。"},
+          {"id":"c39","name":"39. 山中城","lat":35.1558,"lng":138.9907,"address":"静岡県三島市山中新田","info":"障子堀（障子のような畝堀）で有名な北条の城。"},
+          {"id":"c40","name":"40. 駿府城","lat":34.9792,"lng":138.3817,"address":"静岡県静岡市葵区","info":"徳川家康公の大御所時代の居城。"},
+          {"id":"c41","name":"41. 掛川城","lat":34.7752,"lng":138.0117,"address":"静岡県掛川市掛川","info":"日本初の本格木造復元天守。御殿が現存。"},
+          {"id":"c42","name":"42. 犬山城 【現存天守・国宝】","lat":35.3883,"lng":136.9392,"address":"愛知県犬山市犬山北古券","info":"木曽川沿いの高台に建つ国宝木造天守。"},
+          {"id":"c43","name":"43. 名古屋城","lat":35.1847,"lng":136.8997,"address":"愛知県名古屋市中区","info":"金のシャチホコと豪華絢爛な本丸御殿。"},
+          {"id":"c44","name":"44. 岡崎城","lat":34.9562,"lng":137.1566,"address":"愛知県岡崎市康生町","info":"徳川家康公誕生の城。"},
+          {"id":"c45","name":"45. 長篠城","lat":34.9227,"lng":137.5575,"address":"愛知県新城市長篠","info":"長篠の戦いの舞台。武田軍を食い止めた城。"},
+          {"id":"c46","name":"46. 伊賀上野城","lat":34.7701,"lng":136.1249,"address":"三重県伊賀市上野丸之内","info":"藤堂高虎が築いた高石垣（約30m）。"},
+          {"id":"c47","name":"47. 松坂城","lat":34.5752,"lng":136.5269,"address":"三重県松阪市殿町","info":"蒲生氏郷が築城。野面積みの素晴らしい石垣。"},
+          {"id":"c48","name":"48. 小谷城","lat":35.4590,"lng":136.2790,"address":"滋賀県長浜市湖北町","info":"浅井長政と市、お市の方ゆかりの難攻不落の山城。"},
+          {"id":"c49","name":"49. 彦根城 【現存天守・国宝】","lat":35.2765,"lng":136.2518,"address":"滋賀県彦根市金亀町","info":"琵琶湖を望む国宝天守。ひこにゃんでも有名。"},
+          {"id":"c50","name":"50. 安土城","lat":35.1534,"lng":136.1408,"address":"滋賀県近江八幡市安土町","info":"織田信長公が築いた幻の豪華天主。大手道石段。"},
+          {"id":"c51","name":"51. 観音寺城","lat":35.1458,"lng":136.1554,"address":"滋賀県蒲生郡日野町","info":"六角氏の巨大山城。石垣が山中に巡る。"},
+          {"id":"c52","name":"52. 二条城","lat":35.0142,"lng":135.7482,"address":"京都府京都市中京区","info":"徳川家康が築城。大政奉還の舞台。世界遺産。"},
+          {"id":"c53","name":"53. 大阪城","lat":34.6873,"lng":135.5262,"address":"大阪府大阪市中央区","info":"豊臣秀吉築城。巨石を多用した大城郭。"},
+          {"id":"c54","name":"54. 千早城","lat":34.4169,"lng":135.6492,"address":"大阪府南河内郡千早赤阪村","info":"楠木正成が鎌倉幕府大軍を翻弄した山城。"},
+          {"id":"c55","name":"55. 竹田城","lat":35.3006,"lng":134.8291,"address":"兵庫県朝来市和田山町","info":"『天空の城』。完存する石垣群が雲海に浮かぶ。"},
+          {"id":"c56","name":"56. 篠山城","lat":35.0716,"lng":135.2188,"address":"兵庫県丹波篠山市北新町","info":"徳川家康が天下普請で築いた城。大書院。"},
+          {"id":"c57","name":"57. 明石城","lat":34.6528,"lng":134.9917,"address":"兵庫県明石市明石公園","info":"宮本武蔵が庭園を造営。二基の三重櫓が現存。"},
+          {"id":"c58","name":"58. 姫路城 【現存天守・国宝】","lat":34.8394,"lng":134.6939,"address":"兵庫県姫路市本町","info":"世界遺産・国宝。日本最高峰の『白鷺城』。"},
+          {"id":"c59","name":"59. 赤穂城","lat":34.7456,"lng":134.3889,"address":"兵庫県赤穂市上仮屋","info":"忠臣蔵で有名な浅野家の居城。変形陣屋型城郭。"},
+          {"id":"c60","name":"60. 高取城","lat":34.4290,"lng":135.8230,"address":"奈良県高市郡高取町","info":"日本三大山城。圧倒的な規模の石垣群。"},
+          {"id":"c61","name":"61. 和歌山城","lat":34.2276,"lng":135.1714,"address":"和歌山県和歌山市一番町","info":"紀州徳川家の居城。虎伏山に立つ連立式天守。"},
+          {"id":"c62","name":"62. 鳥取城","lat":35.5085,"lng":134.2383,"address":"鳥取県鳥取市東町","info":"秀吉の兵糧攻めで有名。日本唯一の丸天球垣。"},
+          {"id":"c63","name":"63. 若桜鬼ヶ城","lat":35.3400,"lng":134.3980,"address":"鳥取県八頭郡若桜町","info":"標高452mの山頂にある総石垣の城郭。"},
+          {"id":"c64","name":"64. 津和野城","lat":34.4600,"lng":131.7630,"address":"島根県鹿足郡津和野町","info":"山頂に張り巡らされた見事な石垣。リフトで登城。"},
+          {"id":"c65","name":"65. 松江城 【現存天守・国宝】","lat":35.4753,"lng":133.0506,"address":"島根県松江市殿町","info":"国宝現存天守。『千鳥城』の別名。"},
+          {"id":"c66","name":"66. 月山富田城","lat":35.3610,"lng":133.1900,"address":"島根県安来市広瀬町","info":"尼子氏の拠点。難攻不落を誇った巨大山城。"},
+          {"id":"c67","name":"67. 備中松山城 【現存天守】","lat":34.8086,"lng":133.6222,"address":"岡山県高梁市内山下","info":"現存唯一の山城天守。雲海に浮かぶ天空の城。"},
+          {"id":"c68","name":"68. 鬼ノ城","lat":34.7258,"lng":133.7570,"address":"岡山県総社市黒尾","info":"古代吉備の謎の神籠石系山城。復元された西門。"},
+          {"id":"c69","name":"69. 岡山城","lat":34.6653,"lng":133.9360,"address":"岡山県岡山市北区","info":"黒い外観から『烏城』と呼ばれる。金の鯱。"},
+          {"id":"c70","name":"70. 津山城","lat":35.0620,"lng":134.0050,"address":"岡山県津山市山下","info":"一番上の備中櫓が復元。幾重にも重なる石垣。"},
+          {"id":"c71","name":"71. 広島城","lat":34.4026,"lng":132.4590,"address":"広島県広島市中区","info":"毛利輝元が築いた『鯉城』。水堀が美しい。"},
+          {"id":"c72","name":"72. 郡山城","lat":34.6730,"lng":132.7080,"address":"広島県安芸高田市吉田町","info":"毛利元就が全山要塞化した広大な山城。"},
+          {"id":"c73","name":"73. 岩国城","lat":34.1740,"lng":132.1740,"address":"山口県岩国市横山","info":"錦帯橋を見下ろす山頂天守。"},
+          {"id":"c74","name":"74. 萩城","lat":34.4170,"lng":131.3830,"address":"山口県萩市堀内","info":"毛利長州藩の居城。指月山麓に広がる城郭。"},
+          {"id":"c75","name":"75. 徳島城","lat":34.0750,"lng":134.5550,"address":"徳島県徳島市徳島町","info":"阿波踊りの地。緑石（阿波の青石）の美しい石垣。"},
+          {"id":"c76","name":"76. 高松城","lat":34.3503,"lng":134.0506,"address":"香川県高松市玉藻町","info":"日本三大水城。『玉藻城』。海水を引いた堀。"},
+          {"id":"c77","name":"77. 丸亀城 【現存天守】","lat":34.2861,"lng":133.8000,"address":"香川県丸亀市一番町","info":"石垣の高さ日本一。扇の勾配と呼ばれる石垣。"},
+          {"id":"c78","name":"78. 今治城","lat":34.0640,"lng":133.0080,"address":"愛媛県今治市通町","info":"藤堂高虎築城。海水を引き込んだ日本屈指の水城。"},
+          {"id":"c79","name":"79. 松山城 【現存天守】","lat":33.8456,"lng":132.7656,"address":"愛媛県松山市丸之内","info":"勝山山頂に立つ大連立式天守。現存12天守。"},
+          {"id":"c80","name":"80. 大洲城","lat":33.5080,"lng":132.5430,"address":"愛媛県大洲市大洲","info":"木造で忠実に復元された四層四階天守。"},
+          {"id":"c81","name":"81. 宇和島城 【現存天守】","lat":33.2190,"lng":132.5650,"address":"愛媛県宇和島市丸之内","info":"藤堂高虎築城。装飾美に富んだ極めて美しい天守。"},
+          {"id":"c82","name":"82. 高知城 【現存天守】","lat":33.5607,"lng":133.5314,"address":"高知県高知市丸ノ内","info":"天守と本丸御殿の両方が現存する極めて貴重な城。"},
+          {"id":"c83","name":"83. 福岡城","lat":33.5867,"lng":130.3833,"address":"福岡県福岡市中央区","info":"黒田官兵衛・長政親子が築いた巨城。"},
+          {"id":"c84","name":"84. 大野城","lat":33.5320,"lng":130.5090,"address":"福岡県大野城市","info":"白村江の戦い後に築かれた古代朝鮮式山城。"},
+          {"id":"c85","name":"85. 名護屋城","lat":33.5300,"lng":129.8710,"address":"佐賀県唐津市鎮西町","info":"豊臣秀吉の文禄・慶長の役の拠点。大陣郭群。"},
+          {"id":"c86","name":"86. 吉野ヶ里遺跡","lat":33.3260,"lng":130.3850,"address":"佐賀県神埼郡吉野ヶ里町","info":"弥生時代の環濠集落。大規模な高床建物群。"},
+          {"id":"c87","name":"87. 佐賀城","lat":33.2450,"lng":130.3020,"address":"佐賀県佐賀市城内","info":"鍋島氏の居城。巨大な本丸御殿が復元。"},
+          {"id":"c88","name":"88. 平戸城","lat":33.3700,"lng":129.5580,"address":"長崎県平戸市岩の上町","info":"山鹿流兵法に基づき築城された珍しい城。"},
+          {"id":"c89","name":"89. 島原城","lat":32.7880,"lng":130.3680,"address":"長崎県島原市城内","info":"島原の乱の舞台。五層の美しい復元天守。"},
+          {"id":"c90","name":"90. 熊本城","lat":32.8061,"lng":130.7058,"address":"熊本県熊本市中央区","info":"加藤清正築城の名城。『武者返し』の石垣。"},
+          {"id":"c91","name":"91. 人吉城","lat":32.2120,"lng":130.7630,"address":"熊本県人吉市麓町","info":"球磨川沿いに立つ相良氏の城。『武者返し』石垣。"},
+          {"id":"c92","name":"92. 大分府内城","lat":33.2400,"lng":131.6110,"address":"大分県大分市荷揚町","info":"大友宗麟ゆかりの地。白壁の櫓が美しい。"},
+          {"id":"c93","name":"93. 岡城","lat":32.9690,"lng":131.2820,"address":"大分県竹田市竹田","info":"『荒城の月』のモデル。断崖絶壁にそびえる石垣。"},
+          {"id":"c94","name":"94. 飫肥城","lat":31.6300,"lng":131.3500,"address":"宮崎県日南市飫肥","info":"伊東氏の城郭。飫肥杉の美しい城門。"},
+          {"id":"c95","name":"95. 鹿児島城（鶴丸城）","lat":31.5970,"lng":130.5550,"address":"鹿児島県鹿児島市城山町","info":"島津家の居城。日本一の大きさを誇る御楼門。"},
+          {"id":"c96","name":"96. 今帰仁城","lat":26.6910,"lng":127.9290,"address":"沖縄県国頭郡今帰仁村","info":"琉球王国以前の北山王の居城。美しい曲線の石垣。"},
+          {"id":"c97","name":"97. 勝連城","lat":26.3300,"lng":127.8780,"address":"沖縄県うるま市勝連","info":"阿麻和利の居城。勝連半島高台の美しい石垣。"},
+          {"id":"c98","name":"98. 中城城","lat":26.2840,"lng":127.8020,"address":"沖縄県中頭郡北中城村","info":"護佐丸が築城。琉球石灰岩の最も美しい石積。"},
+          {"id":"c99","name":"99. 首里城","lat":26.2170,"lng":127.7190,"address":"沖縄県那覇市首里金城町","info":"琉球王国の象徴。朱塗りの美しき王宮。"},
+          {"id":"c100","name":"100. 綾門大導（首里城関連/沖縄）","lat":26.1360,"lng":127.6800,"address":"沖縄県糸満市摩文仁","info":"（旧糸数城等）沖縄のグスク文化を伝える重要遺構。"}
+        ];
+
+        let myMemories = JSON.parse(localStorage.getItem('castle_memories')) || {};
+
+        // マーカーアイコン（訪問済みは金色のアイコンに変更される機能付き）
+        function getMarkerIcon(isVisited) {
+            const iconChar = isVisited ? '🏯✨' : '🏯';
+            const shadow = isVisited ? 'drop-shadow(0px 0px 5px #ffd700)' : 'drop-shadow(0px 2px 2px rgba(0,0,0,0.5))';
+            return L.divIcon({
+                html: `<div style="font-size: 26px; filter: ${shadow}; cursor: pointer;">${iconChar}</div>`,
+                className: 'castle-marker',
+                iconSize: [30, 30],
+                iconAnchor: [15, 15]
+            });
+        }
+
+        function renderMarkers() {
+            map.eachLayer((layer) => {
+                if (layer instanceof L.Marker) {
+                    map.removeLayer(layer);
+                }
+            });
+
+            castles.forEach(castle => {
+                const memory = myMemories[castle.id] || { photo: '', gojouin: '', video: '', url: '', memo: '' };
+                const isVisited = !!(memory.photo || memory.gojouin || memory.video || memory.memo);
+
+                const marker = L.marker([castle.lat, castle.lng], { icon: getMarkerIcon(isVisited) }).addTo(map);
+
+                // メディア表示用HTMLの構築
+                let mediaHtml = '';
+                if (memory.photo || memory.gojouin || memory.video) {
+                    mediaHtml += '<div class="media-preview-container">';
+                    
+                    if (memory.photo) {
+                        mediaHtml += `
+                            <div class="preview-card">
+                                <div class="preview-card-title">📸 お城の風景写真</div>
+                                <img src="${memory.photo}" class="media-img" alt="お城の写真">
+                            </div>`;
+                    }
+                    if (memory.gojouin) {
+                        mediaHtml += `
+                            <div class="preview-card">
+                                <div class="preview-card-title">📜 獲得した御城印</div>
+                                <img src="${memory.gojouin}" class="gojouin-img" alt="御城印">
+                            </div>`;
+                    }
+                    if (memory.video) {
+                        mediaHtml += `
+                            <div class="preview-card">
+                                <div class="preview-card-title">🎥 旅の動画</div>
+                                <video src="${memory.video}" controls class="media-video"></video>
+                            </div>`;
+                    }
+                    mediaHtml += '</div>';
+                }
+
+                const popupHtml = `
+                    <div>
+                        <div class="popup-header">${castle.name}</div>
+                        <div class="castle-info-text"><b>📍住所:</b> ${castle.address}</div>
+                        <div class="castle-info-text">${castle.info}</div>
+                        
+                        <div class="memory-display-box">
+                            <div class="section-title">🏯 旅の思い出コレクション</div>
+                            
+                            ${mediaHtml}
+
+                            ${memory.url ? `<p style="margin:4px 0; font-size:11px;"><a href="${memory.url}" target="_blank" style="color:#8B0000; font-weight:bold;">🔗 関連WEBサイト・参考リンク</a></p>` : ''}
+                            ${memory.memo ? `<div style="margin:6px 0; background:#fff; padding:6px; border-radius:4px; border:1px solid #e0d0b0; font-size:11px; white-space: pre-wrap;">${escapeHtml(memory.memo)}</div>` : ''}
+                            
+                            <hr style="border:0; border-top:1px dashed #d0c0a0; margin:10px 0;">
+                            <div class="section-title">✏️ 思い出を追加・編集</div>
+
+                            <div class="input-group">
+                                <label>📸 お城の写真:</label>
+                                <input type="file" accept="image/*" onchange="handleFile(event, '${castle.id}', 'photo')">
+                            </div>
+
+                            <div class="input-group">
+                                <label>📜 御城印の写真:</label>
+                                <input type="file" accept="image/*" onchange="handleFile(event, '${castle.id}', 'gojouin')">
+                            </div>
+
+                            <div class="input-group">
+                                <label>🎥 旅の動画:</label>
+                                <input type="file" accept="video/*" onchange="handleFile(event, '${castle.id}', 'video')">
+                            </div>
+
+                            <div class="input-group">
+                                <label>🔗 WEBサイトURL:</label>
+                                <input type="text" id="url-${castle.id}" placeholder="https://..." value="${memory.url || ''}">
+                            </div>
+
+                            <div class="input-group">
+                                <label>📝 メモ・旅の感想:</label>
+                                <textarea id="memo-${castle.id}" placeholder="天守からの景色が綺麗だった！等">${memory.memo || ''}</textarea>
+                            </div>
+
+                            <button class="save-btn" onclick="saveMemory('${castle.id}')">💾 思い出を保存する</button>
+                            ${isVisited ? `<button class="delete-btn" onclick="deleteMemory('${castle.id}')">🗑️ 思い出を削除</button>` : ''}
+                        </div>
+                    </div>
+                `;
+
+                marker.bindPopup(popupHtml);
+            });
+        }
+
+        renderMarkers();
+
+        // 画像・動画ファイルの読み込み処理（圧縮処理付きで容量対策）
+        function handleFile(event, castleId, type) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            // 画像の場合は軽量化してLocalStorageオーバーフローを防止
+            if (type === 'photo' || type === 'gojouin') {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const img = new Image();
+                    img.onload = function() {
+                        const canvas = document.createElement('canvas');
+                        let width = img.width;
+                        let height = img.height;
+                        const maxDim = 800; // 最大長辺を800pxにリサイズ
+
+                        if (width > height && width > maxDim) {
+                            height = Math.round((height * maxDim) / width);
+                            width = maxDim;
+                        } else if (height > maxDim) {
+                            width = Math.round((width * maxDim) / height);
+                            height = maxDim;
+                        }
+
+                        canvas.width = width;
+                        canvas.height = height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, width, height);
+
+                        const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.7);
+                        if (!myMemories[castleId]) myMemories[castleId] = {};
+                        myMemories[castleId][type] = compressedDataUrl;
+                    };
+                    img.src = e.target.result;
+                };
+                reader.readAsDataURL(file);
+            } else {
+                // 動画等の場合はそのままDataURLとして保持
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    if (!myMemories[castleId]) myMemories[castleId] = {};
+                    myMemories[castleId][type] = e.target.result;
+                };
+                reader.readAsDataURL(file);
+            }
+        }
+
+        function saveMemory(castleId) {
+            const urlVal = document.getElementById(`url-${castleId}`).value;
+            const memoVal = document.getElementById(`memo-${castleId}`).value;
+
+            if (!myMemories[castleId]) myMemories[castleId] = {};
+            myMemories[castleId].url = urlVal;
+            myMemories[castleId].memo = memoVal;
+
+            try {
+                localStorage.setItem('castle_memories', JSON.stringify(myMemories));
+                alert("思い出を保存しました！マーカーが更新されます。");
+                renderMarkers();
+            } catch (e) {
+                alert("保存容量が上限を超えました。動画や写真のサイズを小さくするか、不要なデータを削除してください。");
+            }
+        }
+
+        function deleteMemory(castleId) {
+            if (confirm("このお城の思い出データを削除しますか？")) {
+                delete myMemories[castleId];
+                localStorage.setItem('castle_memories', JSON.stringify(myMemories));
+                renderMarkers();
+            }
+        }
+
+        function exportData() {
+            const dataStr = JSON.stringify(myMemories, null, 2);
+            const blob = new Blob([dataStr], { type: 'application/json' });
+            const file = new File([blob], "日本100名城_思い出バックアップ.json", { type: 'application/json' });
+
+            if (navigator.share) {
+                navigator.share({
+                    title: 'お城の思い出データ',
+                    text: '旅とお城の思い出アプリの共有データです。',
+                    files: [file]
+                }).catch((error) => console.log('共有キャンセル', error));
+            } else {
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = "日本100名城_思い出バックアップ.json";
+                a.click();
+                alert("思い出データをダウンロードしました。このファイルをLINE等でご家族に送信してください！");
+            }
+        }
+
+        function importData(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const importedMemories = JSON.parse(e.target.result);
+                    myMemories = { ...myMemories, ...importedMemories };
+                    localStorage.setItem('castle_memories', JSON.stringify(myMemories));
+                    alert("ご家族の思い出データを無事に読み込みました！");
+                    renderMarkers();
+                } catch (err) {
+                    alert("ファイルの読み込みに失敗しました。正しいJSONファイルか確認してください。");
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function escapeHtml(str) {
+            return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+        }
+    </script>
+</body>
+</html>
